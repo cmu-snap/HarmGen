@@ -2,9 +2,9 @@
 
 A new framework for evaluating fairness between heterogeneous congestion control algorithms (CCAs). We integrate it into **Mahak**, an existing active-learning tool, and present **HarmGen**, a new genetic algorithm that searches for the network settings where two CCAs interact worst.
 
-This artifact reproduces the paper's Section 7 case studies: the evolution of BBR (Cubic vs BBRv1 against Cubic vs BBRv3), and L4S (TCP Prague vs Cubic over a DualPI2 AQM).
+This artifact reproduces Figures 12–14 from Section 6 and the Section 7 case studies on Cubic vs BBR and TCP Prague vs Cubic.
 
-> Section 6 runs its experiments on [BESS](https://github.com/NetSys/bess), a software switch whose environment takes considerable effort to build and is hard to stand up quickly. Section 7 instead uses emulation tools that any Linux machine already has — tc and mahimahi — which is why we present artifact that reproduces Section 7. Note that swapping BESS for these emulation tools only changes how a single experiment's result is measured; the genetic algorithm of HarmGen and the active-learning framework of Mahak, that is, the core code, are unchanged.
+The paper's Section 6 experiments use the BESS software switch. Building and configuring the BESS testbed takes considerable effort, so the artifact uses Linux traffic control (`tc`) to measure each scenario. HarmGen uses the same genetic search procedure, and Mahak uses the same active-learning framework. Measured harm values and rankings can vary between testbeds. [BESS](https://github.com/NetSys/bess)
 
 The experiments run in two Vagrant/libvirt VMs. BBRv3 and DualPI2 + TCP Prague patch the same kernel subsystems and cannot coexist in one tree, so each gets its own VM with its own copy of `harm-exp`.
 
@@ -35,9 +35,20 @@ Each folder is a standalone Vagrant environment: run all `vagrant` commands from
     - [5. Build and install](#5-build-and-install)
     - [6. Verify](#6-verify)
     - [7. Build the patched iproute2](#7-build-the-patched-iproute2)
+  - [Alternative: prebuilt Vagrant boxes](#alternative-prebuilt-vagrant-boxes)
+    - [1. Prepare the host](#1-prepare-the-host)
+    - [2. Download the boxes](#2-download-the-boxes)
+    - [3. Add the boxes to Vagrant](#3-add-the-boxes-to-vagrant)
+    - [4. Start the VMs](#4-start-the-vms)
+    - [5. Verify the VMs](#5-verify-the-vms)
+    - [6. Continue with the experiments](#6-continue-with-the-experiments)
+    - [Removing the boxes](#removing-the-boxes)
   - [Common Vagrant commands](#common-vagrant-commands)
   - [Troubleshooting](#troubleshooting)
   - [Removing a VM](#removing-a-vm)
+- [Reproducing Section 6](#reproducing-section-6)
+  - [Reproduce Figure 12](#reproduce-figure-12)
+  - [Reproduce Figures 13 and 14](#reproduce-figures-13-and-14)
 - [Reproducing Section 7](#reproducing-section-7)
   - [Experiment dependencies](#experiment-dependencies)
   - [Per-boot configuration](#per-boot-configuration)
@@ -50,7 +61,7 @@ Each folder is a standalone Vagrant environment: run all `vagrant` commands from
 
 ## Code Structure
 
-The two `harm-exp` trees hold identical `.py` files; only the run scripts differ, because each VM can only exercise the CCAs its own kernel provides.
+Both `harm-exp` trees include the Section 7 measurement and plotting code. The BBRv3 VM also includes the Section 6.1 comparison because its kernel provides Reno and Westwood.
 
 ```
 ├── vm-bbrv3                                    # VM 1: BBRv3
@@ -73,16 +84,21 @@ The two `harm-exp` trees hold identical `.py` files; only the run scripts differ
 │       ├── run_mahak.sh                        # scripts to run codes
 │       ├── run_harmgen_long_flow.sh
 │       ├── run_harmgen_short_flow.sh
+│       ├── run_figure12.sh                     # Figure 12
+│       ├── run_figures13_14.sh                 # Figures 13 and 14
+│       ├── section6_*.py                       # searches, tc measurements, and plots
 │       └── run_section7_1.sh                   # full Section 7.1 reproduction
 ├── vm-dualpi2-prague                           # VM 2: DualPI2 + TCP Prague
 │   ├── Vagrantfile
-│   └── harm-exp                                # same .py files; run_section7_2.sh instead of 7_1
+│   └── harm-exp                                # Section 7.2 code and run scripts
 └── README.md
 ```
 
 Results are written into `harm-exp/mahak_results/` (Mahak) and `harm-exp/results/` (HarmGen). Both are gitignored and created on the first run.
 
 ## Setting up the VMs
+
+There are two ways to get the VMs: build both kernels yourself (VM 1 and VM 2 below), or download the two prebuilt boxes and skip every kernel build ([Alternative: prebuilt Vagrant boxes](#alternative-prebuilt-vagrant-boxes)).
 
 ### Tested environment
 
@@ -369,7 +385,7 @@ until ssh -o ConnectTimeout=5 vagrant@192.168.121.15 "uname -r" 2>/dev/null | gr
 ``` bash
 ssh vagrant@192.168.121.15 "
   uname -r
-  sudo modprobe sch_dualpi2 tcp_prague
+  sudo modprobe -a sch_dualpi2 tcp_prague
   lsmod | grep -E 'dualpi2|prague'
   sysctl net.ipv4.tcp_available_congestion_control
 "
@@ -413,6 +429,118 @@ For comparison, the stock `tc` on the same qdisc prints only:
 
 ```
 qdisc dualpi2 8001: root refcnt 2 [Unknown qdisc, optlen=104]
+```
+
+### Alternative: prebuilt Vagrant boxes
+
+Both VMs are also published as Vagrant boxes for the libvirt provider. Each box is the corresponding VM above after every step: kernel installed and booted by default, [experiment dependencies](#experiment-dependencies) installed, and, in the DualPI2 box, the patched iproute2 at `~/iproute2/tc/tc`. With the boxes you skip the kernel builds, the dedicated SSH keys and `gce-install.sh`.
+
+| Box name | File | Kernel | Size | SHA-256 | Download |
+| --- | --- | --- | --- | --- | --- |
+| `harmgen/bbrv3` | `harmgen-bbrv3.box` | 6.13.7 + BBRv3 | 3.8 GiB | `32da0ae760c7dd5f3ec475e8ec72f10a696f660c831186bda23b6ebe779abe19` | [Tsinghua Cloud](https://cloud.tsinghua.edu.cn/d/3bae9158af5c44578962/files/?p=%2Fharmgen-bbrv3.box&dl=1) |
+| `harmgen/dualpi2-prague` | `harmgen-dualpi2-prague.box` | 5.15.72 + DualPI2 + TCP Prague | 4.1 GiB | `9d6357fced419d118e8c5e93bc5eb6df806f40251a59d2881879615599319fe3` | [Tsinghua Cloud](https://cloud.tsinghua.edu.cn/d/3bae9158af5c44578962/files/?p=%2Fharmgen-dualpi2-prague.box&dl=1) |
+
+The boxes were tested with Vagrant 2.4.7 and vagrant-libvirt 0.12.2. Disk space: each box exists three times — the downloaded `.box`, the copy `vagrant box add` extracts under `~/.vagrant.d/boxes`, and the image the first `vagrant up` imports into `/var/lib/libvirt/images`. The `.box` can be deleted after step 3.
+
+#### 1. Prepare the host
+
+Follow [Host prerequisites](#host-prerequisites) up to and including the `virsh` check. Skip the kernel build tools at its end; nothing is compiled on this path.
+
+#### 2. Download the boxes
+
+Both boxes are in one [Tsinghua Cloud folder](https://cloud.tsinghua.edu.cn/d/3bae9158af5c44578962/). The links below download directly; `-c` resumes an interrupted download when the same line is rerun.
+
+``` bash
+mkdir -p ~/harmgen-boxes && cd ~/harmgen-boxes
+wget -c -O harmgen-bbrv3.box          'https://cloud.tsinghua.edu.cn/d/3bae9158af5c44578962/files/?p=%2Fharmgen-bbrv3.box&dl=1'
+wget -c -O harmgen-dualpi2-prague.box 'https://cloud.tsinghua.edu.cn/d/3bae9158af5c44578962/files/?p=%2Fharmgen-dualpi2-prague.box&dl=1'
+sha256sum harmgen-*.box
+```
+
+Both checksums must match the table. If one does not, check the file type: a real box is `gzip compressed data`, and `HTML document` means the server returned a web page instead of the file, usually because the URL lost its quotes or its `&dl=1`.
+
+``` bash
+file harmgen-*.box
+```
+
+#### 3. Add the boxes to Vagrant
+
+``` bash
+vagrant box add --name harmgen/bbrv3          ~/harmgen-boxes/harmgen-bbrv3.box
+vagrant box add --name harmgen/dualpi2-prague ~/harmgen-boxes/harmgen-dualpi2-prague.box
+vagrant box list | grep harmgen                # both listed, provider libvirt
+```
+
+#### 4. Start the VMs
+
+`HARMGEN_BOX` tells the Vagrantfile to use the prebuilt box instead of `generic/ubuntu2204`. It is read only when a VM is created, so later `vagrant` commands do not need it.
+
+``` bash
+cd vm-bbrv3
+HARMGEN_BOX=harmgen/bbrv3 vagrant up --provider=libvirt
+
+cd ../vm-dualpi2-prague
+HARMGEN_BOX=harmgen/dualpi2-prague vagrant up --provider=libvirt
+```
+
+The first `vagrant up` of each box uploads its image into the libvirt `default` storage pool, which takes a few minutes. It also rsyncs the checkout's `harm-exp` into `/home/vagrant/harm-exp`, so the VM runs the code in your checkout, not a copy frozen into the box.
+
+Each VM is given 8 vCPUs and 8 GB of RAM by the `lv.cpus` and `lv.memory` lines of its Vagrantfile. On a smaller host, lower them before the first `vagrant up`; running both VMs at once needs 16 GB for the guests alone.
+
+If the folder already holds a VM from the build path, `vagrant up` starts that VM and ignores `HARMGEN_BOX`. Run `vagrant destroy -f` in the folder first.
+
+#### 5. Verify the VMs
+
+``` bash
+cd vm-bbrv3
+vagrant ssh -c "uname -r; cat /sys/module/tcp_bbr/version; sysctl net.ipv4.tcp_available_congestion_control"
+```
+
+```
+6.13.7+v3+90210de4b779+GCE
+3
+net.ipv4.tcp_available_congestion_control = reno bbr bbr1 bic cdg cubic dctcp westwood highspeed hybla htcp vegas nv veno scalable lp yeah illinois
+```
+
+``` bash
+cd ../vm-dualpi2-prague
+vagrant ssh -c "uname -r; sudo modprobe -a sch_dualpi2 tcp_prague; sysctl net.ipv4.tcp_available_congestion_control; ~/iproute2/tc/tc -V"
+```
+
+```
+5.15.72-prague-1
+net.ipv4.tcp_available_congestion_control = reno cubic prague
+tc utility, iproute2-5.12.0, libbpf 0.5.0
+```
+
+In each VM, confirm the Python dependencies:
+
+``` bash
+vagrant ssh -c 'cd ~/harm-exp && python3 -c "import numpy, pandas, matplotlib, seaborn, sklearn, scapy, ruptures, psutil, modAL; print(\"deps ok\")"'
+```
+
+#### 6. Continue with the experiments
+
+The prebuilt boxes include the [experiment dependencies](#experiment-dependencies). Log in with `vagrant ssh` from the VM's folder. For Reno vs Westwood, follow [Reproducing Section 6](#reproducing-section-6) in the BBRv3 VM. For the case studies, follow [Reproducing Section 7](#reproducing-section-7), including the per-boot configuration for the DualPI2 + TCP Prague VM.
+
+| Symptom | Fix |
+| --- | --- |
+| `sha256sum` mismatch, and `file` reports `HTML document` | The server returned a web page instead of the box. Delete the file and rerun the `wget` line with the URL single-quoted and ending in `&dl=1`. |
+| `sha256sum` mismatch, and `file` reports `gzip compressed data` | The download stopped early. Rerun the same `wget -c` line to finish it. |
+| `vagrant up` repeats `Warning: Authentication failure. Retrying...` | The box does not carry Vagrant's insecure public key. This is a packaging fault in the box, not in your setup; report it. |
+| `vagrant up` fails with `... of domain about to create is already taken` | A VM from the build path still exists under the same name. Remove it with `vagrant destroy -f` in that folder or with [the cleanup script](#removing-a-vm). |
+
+#### Removing the boxes
+
+Destroy the VMs first, with `vagrant destroy -f` in each folder or with [the cleanup script](#removing-a-vm), which skips the SSH keys this path never created. `vagrant box remove` does not delete the image imported into the libvirt pool, so remove that too; its name ends in a timestamp (`harmgen-VAGRANTSLASH-bbrv3_vagrant_box_image_0_<timestamp>_box.img`):
+
+``` bash
+vagrant box remove harmgen/bbrv3
+vagrant box remove harmgen/dualpi2-prague
+for v in $(virsh -c qemu:///system vol-list default | awk '/^ *harmgen-VAGRANTSLASH-/ {print $1}'); do
+  virsh -c qemu:///system vol-delete --pool default "$v"
+done
+rm -rf ~/harmgen-boxes
 ```
 
 ### Common Vagrant commands
@@ -509,6 +637,48 @@ echo '==> Done.'
 virsh -c qemu:///system list --all | grep -F "${DOMAIN}" || echo "    domain gone"
 ```
 
+## Reproducing Section 6
+
+Both scripts run in **vm-bbrv3**. Start it using the [source-build](#vm-1--bbrv3) or [prebuilt](#alternative-prebuilt-vagrant-boxes) instructions. The source-build path also needs the [experiment dependencies](#experiment-dependencies). Enable Westwood after boot, then run the scripts from `~/harm-exp` inside the VM.
+
+```bash
+sudo modprobe tcp_westwood
+allowed=$(sysctl -n net.ipv4.tcp_allowed_congestion_control)
+case " $allowed " in
+  *" westwood "*) ;;
+  *) sudo sysctl -w "net.ipv4.tcp_allowed_congestion_control=$allowed westwood" ;;
+esac
+cd ~/harm-exp
+```
+
+Run the experiments one at a time inside each VM because the scripts create and remove the same virtual test network. Keep at least 25 GB free for temporary captures. Rerun the same command to resume a run, or add `--analyze-only` to redraw its figures. To copy the results to the host, run `vagrant rsync-back` from `vm-bbrv3` before running `vagrant rsync` or `vagrant up`.
+
+### Reproduce Figure 12
+
+The script measures the same 300 randomly chosen settings for five CCA pairs. It takes about **7 days** on one VM.
+
+```bash
+./run_figure12.sh
+```
+
+The figure is saved to `results/section6-figure12/figure12_relative_harm_cdf.pdf`.
+
+### Reproduce Figures 13 and 14
+
+HarmGen, random search, and hill climbing each measure 300 distinct Reno vs Westwood scenarios. The full comparison also measures all 3,500 sweep scenarios.
+
+| Command | Measurements | Approximate time on one VM |
+| --- | --- | --- |
+| `./run_figures13_14.sh` | 4,400 scenarios, including the sweep | 20 days |
+| `./run_figures13_14.sh --skip-sweep` | 900 scenarios for the three equal-budget searches | 4 days |
+
+After a `--skip-sweep` run, use the same output directory for the full run to reuse the three searches and add the sweep.
+
+- Figure 13 is saved to `results/section6-figures13-14/figure13_relative_harm_cdf.pdf`.
+- Figure 14 is saved to `results/section6-figures13-14/figure14_scenario_diversity.pdf`.
+
+With `--skip-sweep`, both PDFs are saved under `results/section6-figures13-14/without-sweep/`.
+
 ## Reproducing Section 7
 
 Both case studies run entirely inside the VMs, from `/home/vagrant/harm-exp`. The testbed is a two-hop `veth` dumbbell in network namespaces: `htb` sets the bottleneck rate, `netem` the RTT, and `pfifo` (or `dualpi2`) the queue. `iperf3` runs in reverse mode (`-R`), so the server is the sender; `-C` propagates the CCA to both ends.
@@ -543,7 +713,7 @@ The pip line is unpinned, so it resolves to whatever is current. A known-good se
 `vm-dualpi2-prague` needs the L4S modules and ECN, **every boot**:
 
 ``` bash
-sudo modprobe sch_dualpi2 tcp_prague
+sudo modprobe -a sch_dualpi2 tcp_prague
 sudo sysctl -w net.ipv4.tcp_ecn=3
 sudo sysctl -w net.ipv4.tcp_congestion_control=prague
 ```
@@ -644,7 +814,7 @@ In `vm-bbrv3/harm-exp/mahak_results/`:
 | Path | What it is |
 | --- | --- |
 | `cubic-bbr1-240.0-long-flow/final_predictions.csv` | predicted harm for every point in the search space |
-| `.../selected_samples.csv` | the settings Mahak actually chose to measure, in order |
+| `.../selected_samples.csv` | the settings Mahak actually chose to measure, in order; `status` is `invalid` (empty `harm`, reason in `error`) when a setting produced unusable data twice, and such rows are excluded from the model and the plots |
 | `.../mahak-<var>-heatmap-cubic-bbr1-long-flow.pdf` | predicted-harm heatmaps, bandwidth against RTT / queue / flow counts (paper Fig 15) |
 | `.../sampling_mahak_cubic_bbr1_240.0_long-flow_<var>.pdf` | where the active learner sampled (paper Fig 8) |
 | `.../experiments/<bw>bw-<rtt>rtt-<queue>q-.../` | per-experiment throughput traces and PNGs |

@@ -130,7 +130,7 @@ def check_traces(exp_dir, num_beta):
     missing measurement rather than competition."""
     for prefix in RUN_PREFIXES:
         total = 0.0
-        for i in range(num_beta):
+        for i in range(1 if prefix == "beta_solo" else num_beta):
             try:
                 _, rates = load_throughput_data(exp_dir, prefix, "beta", i)
             except (OSError, ValueError):
